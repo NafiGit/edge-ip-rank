@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>edge-ip-rank</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --bg: #0b0e14; --panel: #121722; --line: #242c3b; --text: #e6e9ef;
+    --muted: #9aa4b5; --accent: #f5b942; --bad: #e5806f;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 920px; margin: 0 auto; padding: 40px 20px 24px; }
+  header { border-bottom: 1px solid var(--line); padding-bottom: 20px; }
+  h1 { margin: 0; font: 700 34px/1.2 var(--mono); color: var(--accent); }
+  h2 { margin: 36px 0 12px; font-size: 21px; }
+  header p { margin: 8px 0 0; color: var(--muted); }
+  p, li { overflow-wrap: anywhere; }
+  code, pre { font-family: var(--mono); }
+
+  .flow { display: flex; align-items: stretch; gap: 8px; margin: 16px 0; }
+  .node {
+    flex: 1 1 0; min-width: 0; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 8px; padding: 12px;
+  }
+  .node strong { display: block; color: var(--accent); font-size: 14px; }
+  .node span { display: block; font-size: 14px; color: var(--muted); }
+  .arrow { align-self: center; color: var(--accent); font: 700 18px var(--mono); }
+  .arrow::before { content: "\2192"; }
+
+  .panel {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 8px; padding: 16px;
+  }
+  label { display: block; font-weight: 600; margin-bottom: 6px; }
+  textarea {
+    width: 100%; min-height: 108px; resize: vertical; background: var(--bg);
+    color: var(--text); border: 1px solid var(--line); border-radius: 6px;
+    padding: 10px 12px; font: 14px/1.6 var(--mono);
+  }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-top: 12px; }
+  button {
+    background: var(--accent); color: #1a1302; border: 0; border-radius: 6px;
+    padding: 10px 18px; font: 600 15px system-ui, sans-serif; cursor: pointer;
+  }
+  button:disabled { opacity: .5; cursor: progress; }
+  textarea:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #progress { color: var(--muted); font-size: 14px; }
+  .hint { color: var(--muted); font-size: 14px; margin: 12px 0 0; }
+
+  #results { margin-top: 16px; }
+  .empty {
+    border: 1px dashed var(--line); border-radius: 8px; padding: 28px 16px;
+    text-align: center; color: var(--muted);
+  }
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 14px; }
+  th, td { padding: 10px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
+  th { color: var(--muted); font-weight: 600; }
+  th.rank { width: 40px; }
+  th.ms { width: 110px; text-align: right; }
+  th.ok { width: 64px; text-align: right; }
+  th.barcol { width: 34%; }
+  td.num { font-family: var(--mono); text-align: right; }
+  td.host { font-family: var(--mono); overflow-wrap: anywhere; }
+  .bar { height: 10px; border-radius: 5px; background: var(--accent); min-width: 2px; }
+  .failed { color: var(--bad); }
+
+  pre {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+    padding: 14px 16px; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere;
+  }
+  footer { margin-top: 36px; border-top: 1px solid var(--line); padding-top: 14px; color: var(--muted); font-size: 14px; }
+
+  @media (max-width: 640px) {
+    main { padding: 28px 14px 20px; }
+    h1 { font-size: 27px; }
+    .flow { flex-direction: column; }
+    .arrow::before { content: "\2193"; }
+    th, td { padding: 8px 4px; }
+    table { font-size: 13px; }
+    th.rank { width: 26px; }
+    th.ms { width: 76px; }
+    th.ok { width: 40px; }
+    th.barcol { width: 20%; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>edge-ip-rank</h1>
+    <p>Time the connection setup to candidate edge addresses and rank them, fastest first.</p>
+  </header>
+
+  <section>
+    <h2>Why the IP and the name can differ</h2>
+    <p>The address a client connects to and the site name it asks for travel separately. Cloudflare node tools use this "preferred IP" idea: connect to an edge address that is fast from your network, while still naming your own domain.</p>
+    <div class="flow">
+      <div class="node"><strong>Client</strong><span>Your device and network</span></div>
+      <div class="arrow" aria-hidden="true"></div>
+      <div class="node"><strong>TCP to chosen edge IP</strong><span>The address you picked as the faster path</span></div>
+      <div class="arrow" aria-hidden="true"></div>
+      <div class="node"><strong>TLS SNI + HTTP Host</strong><span>Both carry your domain</span></div>
+      <div class="arrow" aria-hidden="true"></div>
+      <div class="node"><strong>Cloudflare edge</strong><span>Routes by SNI / Host</span></div>
+    </div>
+    <ul>
+      <li>Cloudflare uses anycast, so the edge you reach by default is usually already a good one.</li>
+      <li>Picking an IP does not bypass Cloudflare routing rules.</li>
+      <li>Results vary by ISP, network and time of day.</li>
+      <li>This tool only measures. It does not proxy traffic.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Measure in this browser</h2>
+    <div class="panel">
+      <label for="hosts">Hosts, one per line</label>
+      <textarea id="hosts" spellcheck="false" autocapitalize="off">www.cloudflare.com
+cloudflare.com
+one.one.one.one</textarea>
+      <div class="controls">
+        <button id="run" type="button">Measure in browser</button>
+        <span id="progress" role="status" aria-live="polite">3 rounds per host</span>
+      </div>
+      <p class="hint"><strong>Approximation only.</strong> A browser cannot time raw TCP or TLS. This times an HTTPS <code>fetch</code>, which includes HTTP and browser overhead, and may include DNS lookup or reuse an open connection. The Python CLI times TCP and TLS separately.</p>
+      <p class="hint">Some hosts block cross-origin browser fetches (dash.cloudflare.com does), so they show as failed/blocked here even when reachable; the CLI is not affected.</p>
+      <p class="hint">Browser timing follows whatever proxy or VPN this browser is configured with, so it measures that path.</p>
+    </div>
+    <div id="results">
+      <div class="empty">Results will appear here, ranked fastest first.</div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Same hosts from the command line</h2>
+    <pre><code>python3 edge_ip_rank.py www.cloudflare.com cloudflare.com one.one.one.one --rounds 3</code></pre>
+  </section>
+
+  <footer>Measures only. It does not proxy your traffic.</footer>
+</main>
+
+<script>
+(function () {
+  "use strict";
+  var ROUNDS = 3;
+  var TIMEOUT_MS = 5000;
+  var button = document.getElementById("run");
+  var input = document.getElementById("hosts");
+  var progress = document.getElementById("progress");
+  var results = document.getElementById("results");
+
+  function el(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  // Accepts "host" or "host:port"; rejects anything with a path or scheme.
+  function toUrl(host) {
+    if (/[\/\\?#@\s]/.test(host)) return null;
+    try { return new URL("https://" + host + "/").href; } catch (e) { return null; }
+  }
+
+  async function timeFetch(url) {
+    var controller = new AbortController();
+    var timer = setTimeout(function () { controller.abort(); }, TIMEOUT_MS);
+    try {
+      var start = performance.now();
+      await fetch(url, { mode: "no-cors", cache: "no-store", signal: controller.signal });
+      return performance.now() - start;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function median(values) {
+    var s = values.slice().sort(function (a, b) { return a - b; });
+    var mid = Math.floor(s.length / 2);
+    return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+  }
+
+  function render(rows) {
+    var sorted = rows.slice().sort(function (a, b) {
+      if (a.median === null || b.median === null) {
+        return (a.median === null) - (b.median === null);
+      }
+      return a.median - b.median;
+    });
+    var slowest = Math.max.apply(null, sorted.map(function (r) { return r.median || 0; }));
+
+    var table = el("table");
+    var head = table.createTHead().insertRow();
+    [["rank", "#"], ["", "Host"], ["ok", "OK"], ["ms", "Median ms"], ["barcol", "Relative"]]
+      .forEach(function (col) { head.appendChild(el("th", col[0], col[1])); });
+    var body = table.createTBody();
+    sorted.forEach(function (row, index) {
+      var tr = body.insertRow();
+      var failed = row.median === null;
+      tr.appendChild(el("td", "num", failed ? "-" : String(index + 1)));
+      tr.appendChild(el("td", "host", row.host));
+      tr.appendChild(el("td", "num", row.ok + "/" + ROUNDS));
+      tr.appendChild(el("td", failed ? "num failed" : "num", failed ? "-" : row.median.toFixed(1)));
+      var cell = tr.appendChild(el("td"));
+      if (failed) {
+        cell.appendChild(el("span", "failed", "failed/blocked"));
+      } else {
+        var bar = cell.appendChild(el("div", "bar"));
+        bar.style.width = (slowest > 0 ? (row.median / slowest) * 100 : 0) + "%";
+      }
+    });
+    results.replaceChildren(table);
+  }
+
+  async function run() {
+    var hosts = Array.from(new Set(
+      input.value.split("\n").map(function (h) { return h.trim(); }).filter(Boolean)
+    ));
+    if (!hosts.length) {
+      progress.textContent = "Enter at least one host.";
+      return;
+    }
+    button.disabled = true;
+    input.disabled = true;
+    results.replaceChildren(el("div", "empty", "Measuring..."));
+    var rows = [];
+    try {
+      for (var i = 0; i < hosts.length; i++) {
+        var url = toUrl(hosts[i]);
+        var samples = [];
+        for (var round = 1; url && round <= ROUNDS; round++) {
+          progress.textContent = "Host " + (i + 1) + " of " + hosts.length +
+            ", round " + round + " of " + ROUNDS;
+          try { samples.push(await timeFetch(url)); } catch (e) { /* counted as a failed round */ }
+        }
+        rows.push({ host: hosts[i], ok: samples.length, median: samples.length ? median(samples) : null });
+        render(rows);
+      }
+      progress.textContent = "Done. " + ROUNDS + " rounds per host.";
+    } finally {
+      button.disabled = false;
+      input.disabled = false;
+    }
+  }
+
+  button.addEventListener("click", run);
+})();
+</script>
+</body>
+</html>
